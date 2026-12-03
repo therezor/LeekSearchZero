@@ -1,49 +1,66 @@
+<div align="center">
+
+<img src="assets/icon.png" width="96" alt="LeekSearch">
+
 # LeekSearch
 
-Search breach data for leaked credentials on the M5Stack CardputerZero, running
-[Gh0st OS](https://github.com/therezor/CardPuterZeroOS). An on-device GUI built
-on SDK v1.
+**Find leaked credentials on your CardputerZero.**
 
-Type a user, domain or email. LeekSearch queries the ProxyNova COMB corpus, or
-searches a local combo file, and lists the `user:password` hits. Reveal a
-password, copy a line, or export the set.
+Search the ProxyNova COMB corpus or a local combo file, right on the device.
 
-A clean-room reimplementation of the idea behind
-[JoelGMSec/LeakSearch](https://github.com/JoelGMSec/LeakSearch). No code is
-shared; only the public ProxyNova endpoint.
+[![License: MIT](https://img.shields.io/badge/License-MIT-7bb661.svg)](LICENSE)
+![Platform](https://img.shields.io/badge/CardputerZero-Gh0st%20OS-1f2430)
+![SDK](https://img.shields.io/badge/SDK-v1-1f2430)
 
-## Use
+<img src="assets/results.png" width="520" alt="Results">
 
-- **Find** (key 6 or `s`): type the keyword, Enter runs the search.
-- **Source** (`d`): switch between ProxyNova and a local combo file. Picking a
-  file opens the system chooser.
-- **Show passwords** (`v`): reveal or mask. Masked by default.
-- **Copy line** (`c`, or Enter on a row): the selected `user:password` to the
-  clipboard.
-- **Export** (`e`): write every hit to a file.
-- **Max results** (`n`): how many to fetch (default 20).
-- **Proxy** (`p`): an optional HTTP/S proxy for the ProxyNova request.
+</div>
 
-## Privacy
+---
 
-ProxyNova mode sends the keyword you type to `api.proxynova.com` over HTTPS.
-Local-file mode never touches the network. Use LeekSearch for authorised testing
-and for checking your own exposure.
+## What it does
 
-## Build
+- **Two sources.** ProxyNova COMB over HTTPS, or a local `.txt` combo file, fully offline.
+- **Pin what matters.** Enter pins a hit; pinned rows stay on the home screen across launches.
+- **Read at a glance.** Email on top, password beneath. Hide with one key.
+- **Copy and export.** Copy a line from the menu, or export the whole set to a file.
+- **Honest errors.** Short queries and HTTP failures say what went wrong.
+
+<div align="center">
+<img src="assets/prompt.png" width="250" alt="Search">&nbsp;
+<img src="assets/pinned.png" width="250" alt="Pinned">&nbsp;
+<img src="assets/masked.png" width="250" alt="Hidden">
+</div>
+
+## Install
+
+Drop a release build onto the device:
 
 ```sh
-cargo test                                             # grep + fake-curl end to end
-cargo run --example mockups                            # mockups/*.png
-printf 'type example.com\nenter\nwait 500\n' | cargo run -- --sim frames
-rustup target add aarch64-unknown-linux-musl
 cargo build --release --target aarch64-unknown-linux-musl
-./build-deb.sh                                         # leeksearch_1.0.0_arm64.deb
+./build-deb.sh            # needs dpkg; produces leeksearch_1.0.0_arm64.deb
 ```
 
-Install the `.deb` on a device, or publish it to the CardputerZero Store with
-the `store` section in `app-builder.json`.
+Install the `.deb`, or publish it to the CardputerZero Store via `app-builder.json`.
+
+## Run on a PC
+
+```sh
+printf 'type example.com\nenter\nwait 500\n' | cargo run -- --sim frames
+cargo run --example mockups      # renders the screens above
+```
+
+## Keys
+
+| Key | Action |
+| --- | --- |
+| `s` / Search | open the search field |
+| Enter | pin or unpin the selected hit |
+| `c` | copy the selected line |
+| `e` | export |
+| `v` | show / hide passwords |
+| `d` | switch source |
 
 ## License
 
-MIT. See `LICENSE`. The SDK's own notices are in `gh0st-app-NOTICES.txt`.
+MIT. Inspired by [JoelGMSec/LeakSearch](https://github.com/JoelGMSec/LeakSearch); a clean-room rewrite, no shared code.
