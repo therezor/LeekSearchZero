@@ -5,7 +5,7 @@ Maintainer: therezor <15324879+therezor@users.noreply.github.com>
 Section: APPLaunch
 Priority: optional
 Depends: curl, ca-certificates
-Homepage: https://github.com/therezor/LeekSearch
+Homepage: https://github.com/therezor/LeekSearchZero
 Description: Search breach data for leaked credentials on the CardputerZero
  An on-device search over the ProxyNova COMB corpus or a local combo file.
  Type a user, domain or email, then reveal, copy or export the hits.

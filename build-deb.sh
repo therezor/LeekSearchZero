@@ -1,5 +1,5 @@
 #!/bin/sh
-# Builds hello-zero_<version>_<arch>.deb in this folder from the release
+# Builds <package>_<version>_<arch>.deb in this folder from the release
 # binary for the device. Needs dpkg-deb (Debian, Ubuntu, WSL, or
 # `brew install dpkg` on a Mac).
 #
