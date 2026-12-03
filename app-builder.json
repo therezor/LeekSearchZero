@@ -1,0 +1,31 @@
+{
+  "package_name": "leeksearch",
+  "app_name": "LeekSearch",
+  "bin_name": "leeksearch",
+  "version": "1.0.0",
+  "store": {
+    "summary": "Search breach data for leaked credentials, on the device.",
+    "categories": ["Security"],
+    "screenshots": [
+      "mockups/prompt.png",
+      "mockups/results.png",
+      "mockups/revealed.png",
+      "mockups/offline.png"
+    ],
+    "icon": "icon.png",
+    "license": "MIT",
+    "author": {
+      "display_name": "therezor"
+    },
+    "share_code": "LEEK",
+    "permissions": {
+      "camera": false,
+      "microphone": false,
+      "imu": false,
+      "network": true,
+      "additional_hardware": false,
+      "background_service": false,
+      "external_display": false
+    }
+  }
+}

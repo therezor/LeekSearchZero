@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=LeekSearch
+Comment=Search breach data for leaked credentials
+Exec=/usr/share/APPLaunch/bin/leeksearch
+Icon=share/images/leeksearch.png
+Terminal=false
+X-Gh0st-SDK=1
+X-Gh0st-Screen=any
+X-Gh0st-Permissions=network
