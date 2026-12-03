@@ -16,17 +16,17 @@ fn each_scene(mut each: impl FnMut(&str, &mut Driver)) {
     // The prompt before any search.
     each("prompt", Driver::new(Home::new()).keys("s"));
 
-    // Results from the fake ProxyNova, passwords masked.
+    // Results from the fake ProxyNova, passwords shown under each email.
     unsafe { std::env::set_var("LEEK_CURL", fake("fake-curl.sh")) };
-    let mut masked = Driver::new(Home::new());
-    masked.keys("s\ntype example.com\nenter").jobs(2000);
-    each("results", &mut masked);
-
-    // The same, passwords shown.
     let mut shown = Driver::new(Home::new());
     shown.keys("s\ntype example.com\nenter").jobs(2000);
-    shown.keys("v");
-    each("revealed", &mut shown);
+    each("results", &mut shown);
+
+    // The same, passwords hidden (the v toggle).
+    let mut masked = Driver::new(Home::new());
+    masked.keys("s\ntype example.com\nenter").jobs(2000);
+    masked.keys("v");
+    each("masked", &mut masked);
 
     // A network failure.
     unsafe { std::env::set_var("LEEK_CURL", fake("fake-curl-offline.sh")) };

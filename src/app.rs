@@ -74,7 +74,7 @@ impl Home {
             results: Vec::new(),
             source: Source::ProxyNova,
             limit: 20,
-            reveal: false,
+            reveal: true,
             proxy: None,
             phase: Phase::Idle,
             run: None,
@@ -217,9 +217,20 @@ impl Page for Home {
         "Search breach data for leaked credentials. ProxyNova COMB or a local combo file."
     }
 
+    fn start(&mut self, cx: &mut Cx) {
+        let s = cx.settings();
+        self.limit = s.get_int(K_LIMIT).unwrap_or(20).clamp(1, 500) as usize;
+        self.reveal = s.get_bool(K_REVEAL).unwrap_or(true);
+        self.proxy = s.get_str(K_PROXY).map(str::to_string);
+        self.source = match s.get_str(K_SOURCE) {
+            Some(v) if v != "proxynova" && !v.is_empty() => Source::Local(PathBuf::from(v)),
+            _ => Source::ProxyNova,
+        };
+    }
+
     fn bars(&self) -> Bars {
         Bars::top()
-            .chip(6, Chip::new("search", "Find"))
+            .chip(6, Chip::new("search", "Search"))
             .search(&self.search)
     }
 
@@ -330,7 +341,11 @@ impl Page for Home {
             None => {}
         }
         if let Some(Action::Open(i)) = self.list.key(key) {
-            self.copy_row(i, cx);
+            if self.results.is_empty() {
+                self.search.start(); // the "Search" row opens the field
+            } else {
+                self.copy_row(i, cx);
+            }
         }
     }
 
@@ -369,33 +384,40 @@ impl Page for Home {
 
     fn draw(&self, ui: &mut Ui) {
         if self.results.is_empty() {
-            let msg = match self.phase {
+            let note = match self.phase {
                 Phase::Searching => "Searching…",
                 Phase::Offline => "Offline. Check the connection and try again.",
                 Phase::Error => "Something went wrong. Try again.",
                 Phase::Idle => match &self.source {
-                    Source::ProxyNova => "Press Find, then type a user, domain or email.",
-                    Source::Local(_) => "Press Find, then type a keyword.",
+                    Source::ProxyNova => "A user, domain or email",
+                    Source::Local(_) => "A keyword in the combo file",
                 },
             };
-            ui.list(&self.list, &[Row::info("LeekSearch", msg).icon("search")]);
+            ui.list(
+                &self.list,
+                &[Row::link("Search").icon("search").note(note)],
+            );
             return;
         }
+        // Email on top, password underneath. Shown by default; a bullet line
+        // stands in when hidden, and a dash when the record has no password.
         let shown: Vec<(&str, String)> = self
             .results
             .iter()
             .map(|r| {
-                let pass = if self.reveal || r.pass.is_empty() {
-                    r.pass.clone()
+                let pass = if !self.reveal {
+                    "• • • • • •".to_string()
+                } else if r.pass.is_empty() {
+                    "—".to_string()
                 } else {
-                    "•".repeat(r.pass.chars().count().clamp(1, 12))
+                    r.pass.clone()
                 };
                 (r.label(), pass)
             })
             .collect();
         let rows: Vec<Row> = shown
             .iter()
-            .map(|(label, pass)| Row::info(label, pass).icon("user"))
+            .map(|(label, pass)| Row::text(label).icon("user").note(pass))
             .collect();
         ui.list(&self.list, &rows);
     }
