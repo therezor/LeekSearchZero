@@ -41,7 +41,7 @@ cargo build --release --target aarch64-unknown-linux-musl
 ./build-deb.sh            # needs dpkg; produces leeksearch_1.0.0_arm64.deb
 ```
 
-Install the `.deb`, or publish it to the CardputerZero Store via `app-builder.json`.
+Install the `.deb`, or publish it to the CardputerZero Store via `app-builder.json`. It lays out on any screen, including a TV window on Gh0st OS.
 
 ## Run on a PC
 
