@@ -1,5 +1,6 @@
-//! The LeekSearch page: a keyword search over ProxyNova COMB or a local combo
-//! file, then a scrolling list of hits you can reveal, copy or export.
+//! The LeekSearch page: Search sits on top; below it the pinned hits, kept
+//! across launches, then the current search's results. Enter pins or unpins a
+//! hit; the menu copies or exports.
 
 use gh0st_app::prelude::*;
 use gh0st_app::{Pick, PickSpec};
@@ -15,6 +16,7 @@ const COPY: u32 = 3;
 const EXPORT: u32 = 4;
 const COUNT: u32 = 5;
 const PROXY: u32 = 6;
+const UNPIN: u32 = 7;
 
 const D_COUNT: u32 = 10;
 const D_PROXY: u32 = 11;
@@ -26,6 +28,7 @@ const K_SOURCE: &str = "leeksearch.source";
 const K_LIMIT: &str = "leeksearch.limit";
 const K_REVEAL: &str = "leeksearch.reveal";
 const K_PROXY: &str = "leeksearch.proxy";
+const K_PINNED: &str = "leeksearch.pinned";
 
 /// Where the hits come from.
 enum Source {
@@ -58,7 +61,8 @@ struct Run {
 pub struct Home {
     search: Search,
     list: List,
-    results: Vec<Record>,
+    pinned: Vec<Record>,
+    found: Vec<Record>,
     source: Source,
     limit: usize,
     reveal: bool,
@@ -74,7 +78,8 @@ impl Home {
         Home {
             search: Search::new(),
             list: List::new(),
-            results: Vec::new(),
+            pinned: Vec::new(),
+            found: Vec::new(),
             source: Source::ProxyNova,
             limit: 20,
             reveal: true,
@@ -83,6 +88,67 @@ impl Home {
             run: None,
             open_pick: None,
             save_pick: None,
+        }
+    }
+
+    /// The main-screen records: pinned first (kept across launches), then the
+    /// current search's hits that are not already pinned. The bool is pinned.
+    fn display(&self) -> Vec<(&Record, bool)> {
+        let mut v: Vec<(&Record, bool)> = self.pinned.iter().map(|r| (r, true)).collect();
+        for r in &self.found {
+            if !self.pinned.iter().any(|p| p.raw == r.raw) {
+                v.push((r, false));
+            }
+        }
+        v
+    }
+
+    /// The record under the selection, and whether it is pinned. Row 0 is the
+    /// Search row, so it maps to nothing.
+    fn selected_record(&self) -> Option<(Record, bool)> {
+        let sel = self.list.selected();
+        if sel == 0 {
+            return None;
+        }
+        self.display()
+            .get(sel - 1)
+            .map(|(r, p)| ((*r).clone(), *p))
+    }
+
+    fn toggle_pin(&mut self, cx: &mut Cx) {
+        let Some((rec, pinned)) = self.selected_record() else {
+            return;
+        };
+        if pinned {
+            self.pinned.retain(|p| p.raw != rec.raw);
+            cx.toast("Unpinned");
+        } else {
+            self.pinned.push(rec);
+            cx.toast("Pinned");
+        }
+        self.save_pins(cx);
+    }
+
+    fn save_pins(&mut self, cx: &mut Cx) {
+        let raws: Vec<&str> = self.pinned.iter().map(|r| r.raw.as_str()).collect();
+        if let Ok(s) = serde_json::to_string(&raws) {
+            cx.settings().set_str(K_PINNED, &s);
+        }
+    }
+
+    /// After a search, move the selection to the first new hit (below any
+    /// pinned rows), so it is highlighted instead of the Search row.
+    fn focus_first_hit(&mut self) {
+        if !self.found.is_empty() {
+            self.list.select(self.pinned.len() + 1);
+        }
+    }
+
+    fn copy_selected(&mut self, cx: &mut Cx) {
+        match self.selected_record() {
+            Some((rec, _)) if cx.copy(rec.raw.as_bytes()) => cx.toast("Copied"),
+            Some(_) => {}
+            None => cx.toast("Pick a result first"),
         }
     }
 
@@ -99,7 +165,7 @@ impl Home {
             cx.toast_tone(Tone::Warning, &format!("Type at least {MIN_QUERY} characters"));
             return false;
         }
-        self.results.clear();
+        self.found.clear();
         self.list.select(0);
         let (argv, kind) = match &self.source {
             Source::ProxyNova => (
@@ -149,11 +215,12 @@ impl Home {
             let body = if reply.status == 200 { &reply.body } else { buf };
             match proxynova::parse(body, self.limit) {
                 Ok(rs) => {
-                    self.results = rs;
+                    self.found = rs;
                     self.phase = Phase::Idle;
+                    self.focus_first_hit();
                     match proxynova::count(body) {
-                        Some(n) if !self.results.is_empty() => cx.toast(&format!("Found {n}")),
-                        _ if self.results.is_empty() => cx.toast("No leaks found"),
+                        Some(n) if !self.found.is_empty() => cx.toast(&format!("Found {n}")),
+                        _ if self.found.is_empty() => cx.toast("No leaks found"),
                         _ => {}
                     }
                 }
@@ -181,7 +248,8 @@ impl Home {
             // grep: 0 found, 1 no match, 2 error.
             Some(0) | Some(1) => {
                 self.phase = Phase::Idle;
-                if self.results.is_empty() {
+                self.focus_first_hit();
+                if self.found.is_empty() {
                     cx.toast("No leaks found");
                 }
             }
@@ -209,16 +277,8 @@ impl Home {
         }
     }
 
-    fn copy_row(&mut self, i: usize, cx: &mut Cx) {
-        if let Some(r) = self.results.get(i)
-            && cx.copy(r.raw.as_bytes())
-        {
-            cx.toast("Copied");
-        }
-    }
-
     fn export(&mut self, cx: &mut Cx) {
-        if self.results.is_empty() {
+        if self.display().is_empty() {
             cx.toast("Nothing to export");
             return;
         }
@@ -226,9 +286,10 @@ impl Home {
     }
 
     fn write_export(&mut self, path: &Path, cx: &mut Cx) {
-        let body: String = self.results.iter().map(|r| format!("{}\n", r.raw)).collect();
-        match std::fs::write(path, body) {
-            Ok(()) => cx.toast(&format!("Saved {} lines", self.results.len())),
+        let lines: Vec<String> = self.display().iter().map(|(r, _)| format!("{}\n", r.raw)).collect();
+        let n = lines.len();
+        match std::fs::write(path, lines.concat()) {
+            Ok(()) => cx.toast(&format!("Saved {n} lines")),
             Err(e) => cx.toast_tone(Tone::Critical, &format!("Save failed: {e}")),
         }
     }
@@ -262,6 +323,11 @@ impl Page for Home {
             Some(v) if v != "proxynova" && !v.is_empty() => Source::Local(PathBuf::from(v)),
             _ => Source::ProxyNova,
         };
+        if let Some(raw) = s.get_str(K_PINNED)
+            && let Ok(list) = serde_json::from_str::<Vec<String>>(raw)
+        {
+            self.pinned = list.iter().map(|r| Record::parse(r)).collect();
+        }
     }
 
     fn bars(&self) -> Bars {
@@ -283,10 +349,14 @@ impl Page for Home {
             Source::ProxyNova => "ProxyNova",
             Source::Local(_) => "Local file",
         };
+        c.add(Command::action(COPY, "Copy line").keys("c"));
+        // Enter pins; the menu unpins a pinned row.
+        if matches!(self.selected_record(), Some((_, true))) {
+            c.add(Command::action(UNPIN, "Unpin").keys("u"));
+        }
+        c.add(Command::action(EXPORT, "Export…").keys("e").opens());
         c.add(Command::choice(SOURCE, "Source", src).keys("d"));
         c.add(Command::toggle(REVEAL, "Show passwords", self.reveal).keys("v"));
-        c.add(Command::action(COPY, "Copy line").keys("c"));
-        c.add(Command::action(EXPORT, "Export…").keys("e").opens());
         c.add(Command::action(COUNT, "Max results").keys("n").opens());
         c.add(Command::action(PROXY, "Proxy…").keys("p").opens());
     }
@@ -298,7 +368,8 @@ impl Page for Home {
                 self.reveal = !self.reveal;
                 cx.settings().set_bool(K_REVEAL, self.reveal);
             }
-            COPY => self.copy_row(self.list.selected(), cx),
+            COPY => self.copy_selected(cx),
+            UNPIN => self.toggle_pin(cx),
             EXPORT => self.export(cx),
             COUNT => {
                 let d = Dialog::text("Max results", "20")
@@ -379,10 +450,10 @@ impl Page for Home {
             None => {}
         }
         if let Some(Action::Open(i)) = self.list.key(key) {
-            if self.results.is_empty() {
-                self.search.start(); // the "Search" row opens the field
+            if i == 0 {
+                self.search.start(); // the Search row opens the field
             } else {
-                self.copy_row(i, cx);
+                self.toggle_pin(cx); // Enter pins or unpins the selected hit
             }
         }
     }
@@ -402,8 +473,8 @@ impl Page for Home {
                     }
                 }
                 Kind::Local => {
-                    if self.results.len() < self.limit {
-                        self.results.push(Record::parse(&line));
+                    if self.found.len() < self.limit {
+                        self.found.push(Record::parse(&line));
                         cx.redraw();
                     }
                 }
@@ -421,42 +492,47 @@ impl Page for Home {
     }
 
     fn draw(&self, ui: &mut Ui) {
-        if self.results.is_empty() {
-            let note = match self.phase {
-                Phase::Searching => "Searching…",
-                Phase::Offline => "Offline. Check the connection and try again.",
-                Phase::Error => "Something went wrong. Try again.",
-                Phase::Idle => match &self.source {
-                    Source::ProxyNova => "A user, domain or email",
-                    Source::Local(_) => "A keyword in the combo file",
-                },
-            };
-            ui.list(
-                &self.list,
-                &[Row::link("Search").icon("search").note(note)],
-            );
-            return;
-        }
-        // Email on top, password underneath. Shown by default; a bullet line
-        // stands in when hidden, and a dash when the record has no password.
-        let shown: Vec<(&str, String)> = self
-            .results
+        let disp = self.display();
+        // Email on top, password underneath. Shown by default; tight bullets
+        // stand in when hidden, a dash when the record has no password.
+        let body: Vec<(String, String, bool)> = disp
             .iter()
-            .map(|r| {
+            .map(|(r, pinned)| {
                 let pass = if !self.reveal {
-                    "• • • • • •".to_string()
+                    "●●●●●●".to_string()
                 } else if r.pass.is_empty() {
                     "—".to_string()
                 } else {
                     r.pass.clone()
                 };
-                (r.label(), pass)
+                (r.label().to_string(), pass, *pinned)
             })
             .collect();
-        let rows: Vec<Row> = shown
-            .iter()
-            .map(|(label, pass)| Row::text(label).icon("user").note(pass))
-            .collect();
+
+        let search_note = match &self.source {
+            Source::ProxyNova => "A user, domain or email",
+            Source::Local(_) => "A keyword in the combo file",
+        };
+        let mut rows: Vec<Row> = Vec::with_capacity(body.len() + 2);
+        rows.push(Row::link("Search").icon("search").note(search_note));
+
+        // With nothing to list yet, say why the screen is empty.
+        if disp.is_empty() {
+            let msg = match self.phase {
+                Phase::Searching => Some("Searching…"),
+                Phase::Offline => Some("Offline. Check the connection."),
+                Phase::Error => Some("Something went wrong. Try again."),
+                Phase::Idle => None,
+            };
+            if let Some(msg) = msg {
+                rows.push(Row::text(msg).dim());
+            }
+        }
+
+        for (label, pass, pinned) in &body {
+            let icon = if *pinned { "pin" } else { "user" };
+            rows.push(Row::text(label).icon(icon).note(pass));
+        }
         ui.list(&self.list, &rows);
     }
 }

@@ -25,8 +25,8 @@ fn scratch(name: &str, body: &str) -> PathBuf {
     path
 }
 
-/// A search over the fake ProxyNova parses hits, and Enter copies the raw
-/// `user:password` line, colon-in-password and all.
+/// A search over the fake ProxyNova parses hits; the menu copies the raw
+/// `user:password` line of the selected row, colon-in-password and all.
 #[test]
 fn proxynova_lists_and_copies() {
     let _g = serial();
@@ -37,13 +37,30 @@ fn proxynova_lists_and_copies() {
     d.keys("s\ntype admin\nenter"); // start search, type, submit
     d.jobs(2000); // run the fake curl to the end
     d.frame(); // draw the results so the list knows its length
-    d.keys("enter"); // Open row 0 -> copy
+    d.keys("c"); // Copy command, acts on the focused hit (row 1)
 
     assert_eq!(d.clipboard(), Some(&b"admin@example.com:hunter2"[..]));
 
-    // Row 1's password holds a colon; it must survive the copy whole.
-    d.keys("down\nenter");
+    // The next row's password holds a colon; it must survive the copy whole.
+    d.keys("down\nc");
     assert_eq!(d.clipboard(), Some(&b"bob@example.com:p4ss:word"[..]));
+}
+
+/// Enter pins the focused hit, and pressing it again unpins.
+#[test]
+fn enter_pins_and_unpins() {
+    let _g = serial();
+    unsafe { std::env::set_var("LEEK_CURL", fake("fake-curl.sh")) };
+
+    let mut d = Driver::new(Home::new());
+    d.keys("s\ntype admin\nenter");
+    d.jobs(2000);
+    d.frame();
+
+    d.keys("enter"); // pin the focused hit
+    assert_eq!(d.toast(), Some("Pinned"));
+    d.keys("enter"); // same row, now pinned -> unpin
+    assert_eq!(d.toast(), Some("Unpinned"));
 }
 
 /// A query under the minimum never hits the network, and says why.
@@ -104,7 +121,7 @@ fn local_file_search() {
     d.keys("s\ntype target\nenter");
     d.jobs(2000);
     d.frame(); // draw the results so the list knows its length
-    d.keys("enter"); // copy the one hit
+    d.keys("c"); // copy the one hit via the menu command
 
     assert_eq!(d.clipboard(), Some(&b"target@example.com:s3cret"[..]));
 }

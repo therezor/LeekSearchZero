@@ -16,11 +16,18 @@ fn each_scene(mut each: impl FnMut(&str, &mut Driver)) {
     // The prompt before any search.
     each("prompt", Driver::new(Home::new()).keys("s"));
 
-    // Results from the fake ProxyNova, passwords shown under each email.
+    // Results from the fake ProxyNova: Search on top, passwords under each email.
     unsafe { std::env::set_var("LEEK_CURL", fake("fake-curl.sh")) };
     let mut shown = Driver::new(Home::new());
     shown.keys("s\ntype example.com\nenter").jobs(2000);
     each("results", &mut shown);
+
+    // One hit pinned to the top (Enter on the focused hit).
+    let mut pinned = Driver::new(Home::new());
+    pinned.keys("s\ntype example.com\nenter").jobs(2000);
+    pinned.frame();
+    pinned.keys("enter");
+    each("pinned", &mut pinned);
 
     // The same, passwords hidden (the v toggle).
     let mut masked = Driver::new(Home::new());
