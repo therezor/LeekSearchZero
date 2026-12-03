@@ -14,11 +14,13 @@ pub fn curl_bin() -> String {
 
 /// The argv for the lookup. `-G` with `--data-urlencode` encodes the keyword
 /// into the query string (the original pasted it raw, mangling `&`, `#`, `+`).
-/// Certificate verification stays on (the original disabled it).
+/// Certificate verification stays on (the original disabled it). No `-f`, so an
+/// HTTP 4xx still returns its body; `-w` appends the status on its own line, so
+/// a rejected query reads as a clear message instead of a bare curl failure.
 pub fn argv(curl: &str, keyword: &str, proxy: Option<&str>) -> Vec<String> {
     let mut v = vec![
         curl.to_string(),
-        "-fsS".into(),
+        "-sS".into(),
         "-G".into(),
         "--proto".into(),
         "=https".into(),
@@ -30,6 +32,8 @@ pub fn argv(curl: &str, keyword: &str, proxy: Option<&str>) -> Vec<String> {
         "curl".into(),
         "--data-urlencode".into(),
         format!("query={keyword}"),
+        "-w".into(),
+        "\\n%{http_code}".into(),
     ];
     if let Some(p) = proxy {
         v.push("-x".into());
@@ -37,6 +41,47 @@ pub fn argv(curl: &str, keyword: &str, proxy: Option<&str>) -> Vec<String> {
     }
     v.push("https://api.proxynova.com/comb".into());
     v
+}
+
+/// The response split into the HTTP status and the body before it. A `0`
+/// status means no status line was found (an older reply, or a test stub).
+pub struct Reply {
+    pub status: u16,
+    pub body: String,
+}
+
+pub fn split(buf: &str) -> Reply {
+    let trimmed = buf.trim_end_matches(['\n', '\r', ' ']);
+    if let Some((body, last)) = trimmed.rsplit_once('\n')
+        && let Ok(status) = last.trim().parse::<u16>()
+    {
+        return Reply {
+            status,
+            body: body.to_string(),
+        };
+    }
+    // The whole thing may be just the status line, or a body with no status.
+    match trimmed.trim().parse::<u16>() {
+        Ok(status) => Reply {
+            status,
+            body: String::new(),
+        },
+        Err(_) => Reply {
+            status: 0,
+            body: trimmed.to_string(),
+        },
+    }
+}
+
+/// A human message from an error body, if it carries one.
+pub fn error_message(body: &str) -> Option<String> {
+    let v: serde_json::Value = serde_json::from_str(body.trim()).ok()?;
+    for key in ["error", "message", "detail", "reason"] {
+        if let Some(s) = v.get(key).and_then(|x| x.as_str()) {
+            return Some(s.to_string());
+        }
+    }
+    None
 }
 
 /// The first `limit` records from a response body.
@@ -98,5 +143,28 @@ mod tests {
     fn honours_the_limit() {
         let body = r#"{"count": 9, "lines": ["1:a","2:b","3:c"]}"#;
         assert_eq!(parse(body, 2).unwrap().len(), 2);
+    }
+
+    #[test]
+    fn asks_curl_for_the_status_without_dash_f() {
+        let v = argv("curl", "x", None);
+        assert!(v.windows(2).any(|w| w == ["-w", "\\n%{http_code}"]));
+        assert!(!v.iter().any(|a| a == "-f" || a == "-fsS"));
+    }
+
+    #[test]
+    fn splits_status_from_body() {
+        let r = split("{\"error\":\"too short\"}\n400");
+        assert_eq!(r.status, 400);
+        assert_eq!(r.body, "{\"error\":\"too short\"}");
+        assert_eq!(error_message(&r.body).as_deref(), Some("too short"));
+    }
+
+    #[test]
+    fn no_status_line_reads_as_zero() {
+        // A stub that prints only the JSON, no -w line.
+        let r = split("{\"count\":1,\"lines\":[\"a:b\"]}");
+        assert_eq!(r.status, 0);
+        assert_eq!(parse(&r.body, 20).unwrap().len(), 1);
     }
 }

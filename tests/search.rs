@@ -46,6 +46,33 @@ fn proxynova_lists_and_copies() {
     assert_eq!(d.clipboard(), Some(&b"bob@example.com:p4ss:word"[..]));
 }
 
+/// A query under the minimum never hits the network, and says why.
+#[test]
+fn short_query_is_refused_locally() {
+    let _g = serial();
+    unsafe { std::env::set_var("LEEK_CURL", fake("fake-curl.sh")) };
+
+    let mut d = Driver::new(Home::new());
+    d.keys("s\ntype ab\nenter");
+    d.jobs(500);
+
+    assert_eq!(d.toast(), Some("Type at least 3 characters"));
+    assert!(d.clipboard().is_none()); // nothing was fetched
+}
+
+/// An HTTP error body becomes a readable message, not "Lookup failed".
+#[test]
+fn http_error_surfaces_the_reason() {
+    let _g = serial();
+    unsafe { std::env::set_var("LEEK_CURL", fake("fake-curl-400.sh")) };
+
+    let mut d = Driver::new(Home::new());
+    d.keys("s\ntype admin\nenter");
+    d.jobs(2000);
+
+    assert_eq!(d.toast(), Some("ProxyNova: query too short"));
+}
+
 /// A curl network failure (exit 7) reads as Offline, not a data error.
 #[test]
 fn proxynova_offline_is_flagged() {

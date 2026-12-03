@@ -19,6 +19,9 @@ const PROXY: u32 = 6;
 const D_COUNT: u32 = 10;
 const D_PROXY: u32 = 11;
 
+/// ProxyNova rejects shorter queries, so stop them before the request.
+const MIN_QUERY: usize = 3;
+
 const K_SOURCE: &str = "leeksearch.source";
 const K_LIMIT: &str = "leeksearch.limit";
 const K_REVEAL: &str = "leeksearch.reveal";
@@ -83,10 +86,18 @@ impl Home {
         }
     }
 
-    fn run_search(&mut self, query: &str, cx: &mut Cx) {
+    /// Starts a lookup. Returns false, keeping the search field open, when the
+    /// query is empty or too short for the source to accept.
+    fn run_search(&mut self, query: &str, cx: &mut Cx) -> bool {
         let q = query.trim();
         if q.is_empty() {
-            return;
+            return false;
+        }
+        // ProxyNova rejects very short queries. Say so instead of firing a
+        // request that comes back as an HTTP error.
+        if matches!(self.source, Source::ProxyNova) && q.chars().count() < MIN_QUERY {
+            cx.toast_tone(Tone::Warning, &format!("Type at least {MIN_QUERY} characters"));
+            return false;
         }
         self.results.clear();
         self.list.select(0);
@@ -109,35 +120,60 @@ impl Home {
         });
         self.phase = Phase::Searching;
         cx.busy("Searching…");
+        true
     }
 
     fn finish_proxy(&mut self, buf: &str, code: Option<i32>, cx: &mut Cx) {
         match code {
-            Some(0) => match proxynova::parse(buf, self.limit) {
+            Some(0) => self.read_reply(buf, cx),
+            Some(c) if proxynova::is_offline(c) => {
+                self.phase = Phase::Offline;
+                cx.toast_tone(Tone::Warning, "Offline");
+            }
+            Some(c) => {
+                self.phase = Phase::Error;
+                cx.toast_tone(Tone::Critical, &format!("Network error ({c})"));
+            }
+            None => {
+                self.phase = Phase::Error;
+                cx.toast_tone(Tone::Critical, "curl could not run");
+            }
+        }
+        cx.redraw();
+    }
+
+    fn read_reply(&mut self, buf: &str, cx: &mut Cx) {
+        let reply = proxynova::split(buf);
+        // status 0 means no status line (a test stub); treat it like 200.
+        if reply.status == 200 || reply.status == 0 {
+            let body = if reply.status == 200 { &reply.body } else { buf };
+            match proxynova::parse(body, self.limit) {
                 Ok(rs) => {
                     self.results = rs;
                     self.phase = Phase::Idle;
-                    match proxynova::count(buf) {
-                        Some(0) | None if self.results.is_empty() => cx.toast("No leaks found"),
-                        Some(n) => cx.toast(&format!("Found {n}")),
-                        None => {}
+                    match proxynova::count(body) {
+                        Some(n) if !self.results.is_empty() => cx.toast(&format!("Found {n}")),
+                        _ if self.results.is_empty() => cx.toast("No leaks found"),
+                        _ => {}
                     }
                 }
                 Err(_) => {
                     self.phase = Phase::Error;
                     cx.toast_tone(Tone::Critical, "Unexpected response");
                 }
-            },
-            Some(c) if proxynova::is_offline(c) => {
-                self.phase = Phase::Offline;
-                cx.toast_tone(Tone::Warning, "Offline");
             }
-            _ => {
-                self.phase = Phase::Error;
-                cx.toast_tone(Tone::Critical, "Lookup failed");
-            }
+            return;
         }
-        cx.redraw();
+        self.phase = Phase::Error;
+        let msg = proxynova::error_message(&reply.body)
+            .map(|m| format!("ProxyNova: {m}"))
+            .unwrap_or_else(|| match reply.status {
+                400 | 422 => "Query too short or invalid".to_string(),
+                429 => "Too many requests. Wait a moment.".to_string(),
+                500..=599 => format!("ProxyNova is down ({})", reply.status),
+                s => format!("ProxyNova error {s}"),
+            });
+        cx.toast_tone(Tone::Critical, &msg);
     }
 
     fn finish_local(&mut self, code: Option<i32>, cx: &mut Cx) {
@@ -332,8 +368,10 @@ impl Page for Home {
         match self.search.key(key) {
             Some(Edit::Submit) => {
                 let q = self.search.query().to_string();
-                self.search.cancel();
-                self.run_search(&q, cx);
+                // Keep the field open on a rejected query so they can fix it.
+                if self.run_search(&q, cx) {
+                    self.search.cancel();
+                }
                 return;
             }
             Some(Edit::Changed) => return,
