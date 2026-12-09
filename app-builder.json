@@ -2,7 +2,7 @@
   "package_name": "cpz-leeksearch",
   "app_name": "LeekSearch",
   "bin_name": "leeksearch",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "Search breach data for leaked credentials on the CardputerZero.",
   "store": {
     "summary": "Search breach data for leaked credentials, on the device.",
