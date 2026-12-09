@@ -46,7 +46,7 @@ Install the `.deb`, or publish it to the CardputerZero Store via `app-builder.js
 ## Run on a PC
 
 ```sh
-printf 'type example.com\nenter\nwait 500\n' | cargo run -- --sim frames
+printf 's\ntype example.com\nenter\nwait 500\n' | cargo run -- --sim frames
 cargo run --example mockups      # renders the screens above
 ```
 
